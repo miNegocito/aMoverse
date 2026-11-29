@@ -1,0 +1,41 @@
+{
+  "id": "/aMoverse/",
+  "name": "aMoverse — Ventas y pedidos al toque",
+  "short_name": "aMoverse",
+  "description": "Catálogo digital, gestión de ventas, pedidos por WhatsApp y notas de audio para negocios.",
+  "start_url": "/aMoverse/",
+  "scope": "/aMoverse/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#16487a",
+  "theme_color": "#1a4d80",
+  "lang": "es",
+  "dir": "ltr",
+  "categories": ["business", "productivity", "shopping"],
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

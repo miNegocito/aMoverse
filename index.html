@@ -4,7 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#1a4d80">
-<title>miGestor — Gestor de Ventas y Catálogo Pro</title>
+<title>aMoverse — Ventas y Pedidos</title>
+<link rel="manifest" href="/aMoverse/manifest.json">
+<meta name="theme-color" content="#1a4d80">
+<link rel="apple-touch-icon" href="/aMoverse/icon-192.png">
+
 <style>
 /* ═══════════════════════════════════════════════════════════
    1. SISTEMA DE VARIABLES Y TEMAS UNIFICADOS (SIN CONFLICTOS)
@@ -8000,6 +8004,13 @@ document.addEventListener('keydown', function (e) {
     iniciarObservador();
   });
 })();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('/aMoverse/sw.js', { scope: '/aMoverse/' }).catch(function () {});
+  });
+}
 </script>
 
 </body>
