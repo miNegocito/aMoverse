@@ -1162,6 +1162,16 @@ header h1 {
   margin: 8px 0;
   user-select: all;
 }
+/* Parche: Paleta de temas con esquinas redondeadas */
+.temas-grid {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.tema-dot {
+  height: 36px;
+  border-radius: 10px;
+}
+
 </style>
 </head>
 <body data-tema="azul" data-modo="claro">
@@ -8765,6 +8775,162 @@ if ('serviceWorker' in navigator) {
   } else {
     refrescarTodosLosSelects();
   }
+})();
+</script>
+<!-- ═══════════════════════════════════════════════════════════
+     PARCHE v5: FILTRO DE CATEGORÍAS POR NEGOCIO + GUARDADO FIRME
+     ═══════════════════════════════════════════════════════════ -->
+<script>
+(function parcheFiltroYCategoriaFirmeV5() {
+  var KEY_FILTRO_NEG = 'amoverse_filtro_cat_negocio_v1';
+  var KEY_PROD_CATS = 'amoverse_producto_categoria_v1';
+
+  function leerFiltrosNegocio() {
+    try {
+      return JSON.parse(localStorage.getItem(KEY_FILTRO_NEG) || '{}') || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function guardarFiltroNegocioActual(valorCat) {
+    try {
+      var neg = (typeof negocioActivo === 'function') ? negocioActivo() : null;
+      if (!neg || !neg.id) return;
+      var mapa = leerFiltrosNegocio();
+      mapa[neg.id] = valorCat || '';
+      localStorage.setItem(KEY_FILTRO_NEG, JSON.stringify(mapa));
+    } catch (e) {}
+  }
+
+  function obtenerFiltroGuardadoNegocio(negId) {
+    if (!negId) return '';
+    var mapa = leerFiltrosNegocio();
+    return Object.prototype.hasOwnProperty.call(mapa, negId) ? (mapa[negId] || '') : '';
+  }
+
+  function asegurarCategoriaEnNegocioActivo(catNombre) {
+    var limp = String(catNombre || '').trim();
+    if (!limp || limp === '__NUEVA__' || typeof cargarRegistroNegocios !== 'function' || typeof guardarRegistroNegocios !== 'function') {
+      return limp || 'General';
+    }
+    var reg = cargarRegistroNegocios();
+    var idx = reg.negocios.findIndex(function (n) { return n.id === reg.activoId; });
+    if (idx < 0) return limp;
+    if (!Array.isArray(reg.negocios[idx].categorias)) {
+      reg.negocios[idx].categorias = ['General', 'Ofertas', 'Novedades'];
+    }
+    var existe = reg.negocios[idx].categorias.find(function (c) {
+      return String(c).toLowerCase() === limp.toLowerCase();
+    });
+    if (!existe) {
+      reg.negocios[idx].categorias.push(limp);
+      guardarRegistroNegocios(reg);
+      return limp;
+    }
+    return existe;
+  }
+
+  function sincronizarMapaProductoCategoria(prod, catFinal) {
+    if (!prod) return;
+    try {
+      var mapa = JSON.parse(localStorage.getItem(KEY_PROD_CATS) || '{}') || {};
+      if (prod.id) mapa[prod.id] = catFinal;
+      if (prod.nombre) mapa[prod.nombre] = catFinal;
+      localStorage.setItem(KEY_PROD_CATS, JSON.stringify(mapa));
+    } catch (e) {}
+  }
+
+  // 1. Al cambiar el selector de categoría principal, recordar por negocio
+  var filtroEl = document.getElementById('filtroCategoria');
+  if (filtroEl && !filtroEl.dataset.amvFiltroBound) {
+    filtroEl.dataset.amvFiltroBound = '1';
+    filtroEl.addEventListener('change', function () {
+      guardarFiltroNegocioActual(filtroEl.value || '');
+      if (typeof renderGrid === 'function') renderGrid();
+    });
+  }
+
+  // 2. Aplicar "Todas" (o la recordada de ese negocio) al cargar o cambiar negocio
+  function aplicarFiltroDelNegocioActivo() {
+    var sel = document.getElementById('filtroCategoria');
+    if (!sel) return;
+    var neg = (typeof negocioActivo === 'function') ? negocioActivo() : null;
+    var guardada = neg ? obtenerFiltroGuardadoNegocio(neg.id) : '';
+    var existeOpcion = Array.from(sel.options).some(function (o) { return o.value === guardada; });
+    sel.value = existeOpcion ? guardada : '';
+  }
+
+  var _cambiarNegOrig = window.cambiarNegocio;
+  if (typeof _cambiarNegOrig === 'function') {
+    window.cambiarNegocio = function (nuevoId) {
+      _cambiarNegOrig(nuevoId);
+      setTimeout(function () {
+        if (typeof poblarSelectsCategorias === 'function') poblarSelectsCategorias();
+        aplicarFiltroDelNegocioActivo();
+        if (typeof renderGrid === 'function') renderGrid();
+      }, 30);
+    };
+  }
+
+  var _cargarProdsOrig = window.cargarProductosDeNegocio;
+  if (typeof _cargarProdsOrig === 'function') {
+    window.cargarProductosDeNegocio = function (negId) {
+      _cargarProdsOrig(negId);
+      setTimeout(function () {
+        aplicarFiltroDelNegocioActivo();
+        if (typeof renderGrid === 'function') renderGrid();
+      }, 60);
+    };
+  }
+
+  // 3. Reforzar guardado de categoría al editar o crear producto
+  var _guardarEdOrig = window.guardarEdicionProducto;
+  if (typeof _guardarEdOrig === 'function') {
+    window.guardarEdicionProducto = function () {
+      var id = (document.getElementById('epId') || {}).value;
+      var selCat = document.getElementById('epCategoria');
+      var catElegida = asegurarCategoriaEnNegocioActivo(selCat ? selCat.value : 'General');
+      if (selCat) {
+        if (typeof poblarSelectsCategorias === 'function') poblarSelectsCategorias();
+        selCat.value = catElegida;
+      }
+      _guardarEdOrig();
+      if (id && typeof productos !== 'undefined' && Array.isArray(productos)) {
+        var p = productos.find(function (x) { return x.id === id; });
+        if (p) {
+          p.categoria = catElegida;
+          sincronizarMapaProductoCategoria(p, catElegida);
+          if (typeof guardarProductoDB === 'function') {
+            guardarProductoDB(p, function () {
+              if (typeof renderGrid === 'function') renderGrid();
+              if (typeof actualizarKPIs === 'function') actualizarKPIs();
+            });
+          }
+        }
+      }
+    };
+  }
+
+  var _agregarProdOrig = window.agregarProducto;
+  if (typeof _agregarProdOrig === 'function') {
+    window.agregarProducto = function () {
+      var selCat = document.getElementById('prodCategoria');
+      if (selCat && selCat.value) {
+        var catFinal = asegurarCategoriaEnNegocioActivo(selCat.value);
+        if (typeof poblarSelectsCategorias === 'function') poblarSelectsCategorias();
+        selCat.value = catFinal;
+      }
+      _agregarProdOrig();
+    };
+  }
+
+  // Arranque inicial limpio: mostrar "Todas" si no hay filtro previo guardado para el negocio actual
+  setTimeout(function () {
+    if (typeof poblarSelectsCategorias === 'function') poblarSelectsCategorias();
+    aplicarFiltroDelNegocioActivo();
+    if (typeof renderGrid === 'function') renderGrid();
+  }, 120);
 })();
 </script>
 
