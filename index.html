@@ -8933,6 +8933,547 @@ if ('serviceWorker' in navigator) {
   }, 120);
 })();
 </script>
+<!-- ═══════════════════════════════════════════════════════════
+     PARCHE v2: TELÉFONO DE PROVEEDOR + CONSULTA RÁPIDA + SUGERENCIA -10%/+10% (NUEVO Y EDITAR)
+     ═══════════════════════════════════════════════════════════ -->
+<style>
+  .amv-sug-precio {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--primario-suave);
+    border: 1px dashed var(--primario-claro);
+    border-radius: 9px;
+    padding: 6px 10px;
+    font-size: 12px;
+    color: var(--text);
+    margin-top: 6px;
+  }
+  .amv-sug-precio.full-row {
+    grid-column: 1 / -1;
+    margin-top: 0;
+  }
+  .amv-sug-precio.visible {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .amv-sug-pill {
+    background: var(--surface);
+    border: 1px solid var(--border-2);
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-weight: 800;
+    color: var(--primario-claro);
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+  }
+  .amv-sug-pill:active {
+    transform: scale(0.96);
+  }
+  .prov-lista {
+    max-height: 230px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 8px 0;
+  }
+  .prov-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-2);
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .prov-item.sel {
+    border-color: var(--primario-claro);
+    background: var(--primario-suave);
+  }
+  .prov-thumb {
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+    font-size: 18px;
+  }
+  .prov-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .prov-info {
+    flex: 1;
+    min-width: 0;
+  }
+  .prov-nom {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .prov-sub {
+    font-size: 11px;
+    color: var(--text-2);
+  }
+</style>
 
+<!-- MODAL CONSULTA RÁPIDA AL PROVEEDOR -->
+<div class="modal-overlay" id="modalConsultarProveedor" onclick="if(event.target===this)cerrarModalProveedor()">
+  <div class="modal-caja">
+    <h3>
+      <span>📞 Consultar al Proveedor</span>
+      <button type="button" class="btn btn-gris" style="padding:4px 9px" onclick="cerrarModalProveedor()">✕</button>
+    </h3>
+    <p id="provTelefonoInfo" style="font-size:12px;color:var(--text-2);margin:0 0 8px"></p>
+
+    <input type="text" id="provBuscarProd" placeholder="🔍 Filtrar producto..." oninput="renderListaProductosProveedor()">
+
+    <div class="prov-lista" id="provListaProductos"></div>
+
+    <label>Mensaje precargado</label>
+    <textarea id="provMensajeTexto" rows="3"></textarea>
+
+    <div class="modal-botones">
+      <button type="button" class="btn btn-verde" onclick="enviarConsultaProveedorWA()">💬 Enviar por WhatsApp</button>
+      <button type="button" class="btn btn-azul" onclick="copiarConsultaProveedor()">📋 Copiar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function parcheProveedorYSugerenciaPrecioV2() {
+  var _provProdSelId = null;
+  var _editandoTelProv = false;
+  var _ultimoValorTelProv = '';
+
+  function obtenerRegistroSeguro() {
+    if (typeof cargarRegistroNegocios === 'function') return cargarRegistroNegocios();
+    return null;
+  }
+
+  function guardarRegistroSeguro(reg) {
+    if (!reg || typeof guardarRegistroNegocios !== 'function') return;
+    guardarRegistroNegocios(reg);
+  }
+
+  function obtenerTelefonoProveedorActual() {
+    var reg = obtenerRegistroSeguro();
+    if (reg && Array.isArray(reg.negocios)) {
+      var act = reg.negocios.find(function (n) { return n.id === reg.activoId; });
+      if (act && typeof act.telefonoProveedor === 'string') {
+        return act.telefonoProveedor;
+      }
+    }
+    if (typeof negocioActivo === 'function') {
+      var nAct = negocioActivo();
+      if (nAct && typeof nAct.telefonoProveedor === 'string') return nAct.telefonoProveedor;
+    }
+    return '';
+  }
+
+  function persistirTelefonoProveedor(valor) {
+    var limpio = String(valor == null ? '' : valor).trim();
+    _ultimoValorTelProv = limpio;
+    var reg = obtenerRegistroSeguro();
+    if (!reg || !Array.isArray(reg.negocios) || !reg.negocios.length) return;
+    var idx = reg.negocios.findIndex(function (n) { return n.id === reg.activoId; });
+    if (idx >= 0) {
+      reg.negocios[idx].telefonoProveedor = limpio;
+      guardarRegistroSeguro(reg);
+    }
+  }
+
+  /* ───────────────────────────────────────────────────────────
+     1. CAMPO TELÉFONO DEL PROVEEDOR EN PANEL IZQUIERDO (DRAWER)
+     ─────────────────────────────────────────────────────────── */
+  function inyectarCampoProveedorDrawer() {
+    var inpTelNegocio = document.getElementById('negTelefono');
+    if (!inpTelNegocio || document.getElementById('negTelefonoProveedor')) return;
+
+    var lbl = document.createElement('label');
+    lbl.className = 'lbl-mini';
+    lbl.setAttribute('for', 'negTelefonoProveedor');
+    lbl.textContent = 'Teléfono del proveedor (opcional)';
+
+    var inp = document.createElement('input');
+    inp.type = 'tel';
+    inp.id = 'negTelefonoProveedor';
+    inp.placeholder = 'Ej: +53 59876543';
+
+    inp.addEventListener('focus', function () {
+      _editandoTelProv = true;
+    });
+
+    inp.addEventListener('input', function () {
+      _editandoTelProv = true;
+      persistirTelefonoProveedor(inp.value);
+      if (typeof guardarDatosNegocioDebounced === 'function') {
+        guardarDatosNegocioDebounced();
+      }
+    });
+
+    inp.addEventListener('change', function () {
+      persistirTelefonoProveedor(inp.value);
+      if (typeof guardarDatosNegocio === 'function') {
+        guardarDatosNegocio();
+      }
+    });
+
+    inp.addEventListener('blur', function () {
+      _editandoTelProv = false;
+      persistirTelefonoProveedor(inp.value);
+      if (typeof guardarDatosNegocio === 'function') {
+        guardarDatosNegocio();
+      }
+    });
+
+    inpTelNegocio.insertAdjacentElement('afterend', inp);
+    inpTelNegocio.insertAdjacentElement('afterend', lbl);
+  }
+
+  function sincronizarInputProveedorConEstado() {
+    inyectarCampoProveedorDrawer();
+    var el = document.getElementById('negTelefonoProveedor');
+    if (!el) return;
+    if (_editandoTelProv && document.activeElement === el) return;
+    var guardado = obtenerTelefonoProveedorActual();
+    el.value = guardado;
+    _ultimoValorTelProv = guardado;
+  }
+
+  // Envolver funciones clave del ciclo de vida de negocios
+  var _cargarNegOrig = window.cargarCamposNegocioEnUI;
+  window.cargarCamposNegocioEnUI = function () {
+    if (typeof _cargarNegOrig === 'function') _cargarNegOrig();
+    sincronizarInputProveedorConEstado();
+  };
+
+  var _guardarNegOrig = window.guardarDatosNegocio;
+  window.guardarDatosNegocio = function () {
+    var el = document.getElementById('negTelefonoProveedor');
+    var valorActual = el ? el.value : _ultimoValorTelProv;
+    if (typeof _guardarNegOrig === 'function') _guardarNegOrig();
+    persistirTelefonoProveedor(valorActual);
+    sincronizarInputProveedorConEstado();
+  };
+
+  ['crearNuevoNegocio', 'cambiarNegocio', 'eliminarNegocio', 'renderListaNegocios', 'abrirDrawer'].forEach(function (fnName) {
+    if (typeof window[fnName] === 'function') {
+      var origFn = window[fnName];
+      window[fnName] = function () {
+        var res = origFn.apply(this, arguments);
+        setTimeout(sincronizarInputProveedorConEstado, 0);
+        return res;
+      };
+    }
+  });
+
+  /* ───────────────────────────────────────────────────────────
+     2. BOTÓN DEDICADO Y MODAL DE CONSULTA AL PROVEEDOR
+     ─────────────────────────────────────────────────────────── */
+  function inyectarBotonesProveedor() {
+    var extra = document.getElementById('barraGlobalExtra');
+    if (extra && !document.getElementById('btnConsultarProveedorBarra')) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'btnConsultarProveedorBarra';
+      btn.className = 'btn btn-verde';
+      btn.textContent = '📞 Proveedor';
+      btn.onclick = function () { window.abrirModalProveedor(); };
+      extra.appendChild(btn);
+
+      var total = extra.querySelectorAll('button').length;
+      extra.style.gridTemplateColumns = 'repeat(' + Math.min(3, Math.max(1, total)) + ', 1fr)';
+    }
+
+    var drawerScroll = document.querySelector('#drawer .drawer-scroll');
+    if (drawerScroll && !document.getElementById('btnConsultarProveedorDrawer')) {
+      var secciones = drawerScroll.querySelectorAll('.drawer-seccion');
+      if (secciones.length >= 2) {
+        var accBody = secciones[1].querySelector('.acc-body');
+        if (accBody) {
+          var cardBtn = document.createElement('button');
+          cardBtn.type = 'button';
+          cardBtn.id = 'btnConsultarProveedorDrawer';
+          cardBtn.className = 'card-btn';
+          cardBtn.innerHTML =
+            '<div class="c-ico">📞</div>' +
+            '<div class="c-txt">' +
+              '<div class="c-tit">Consultar al proveedor</div>' +
+              '<div class="c-sub">Enviar mensaje precargado de disponibilidad</div>' +
+            '</div>';
+          cardBtn.onclick = function () {
+            if (typeof cerrarDrawer === 'function') cerrarDrawer();
+            window.abrirModalProveedor();
+          };
+          accBody.insertBefore(cardBtn, accBody.firstChild);
+        }
+      }
+    }
+  }
+
+  function actualizarMensajeProveedor(nombreProd) {
+    var ta = document.getElementById('provMensajeTexto');
+    if (!ta) return;
+    var nom = (nombreProd || 'X').trim();
+    ta.value = 'Tengo un cliente en línea interesado en el producto ' + nom + '. ¿Está disponible?';
+  }
+
+  window.renderListaProductosProveedor = function () {
+    var box = document.getElementById('provListaProductos');
+    if (!box) return;
+    var q = ((document.getElementById('provBuscarProd') || {}).value || '').trim().toLowerCase();
+    var lista = (typeof productos !== 'undefined' && Array.isArray(productos)) ? productos : [];
+
+    var filtrados = lista.filter(function (p) {
+      if (!q) return true;
+      return (p.nombre || '').toLowerCase().indexOf(q) !== -1 ||
+             (p.categoria || '').toLowerCase().indexOf(q) !== -1;
+    });
+
+    box.innerHTML = '';
+    if (!filtrados.length) {
+      box.innerHTML = '<div style="text-align:center;padding:16px;font-size:12.5px;color:var(--text-2)">No hay productos para mostrar</div>';
+      return;
+    }
+
+    if (!_provProdSelId || !filtrados.some(function (p) { return p.id === _provProdSelId; })) {
+      _provProdSelId = filtrados[0].id;
+      actualizarMensajeProveedor(filtrados[0].nombre);
+    }
+
+    filtrados.forEach(function (p) {
+      var row = document.createElement('div');
+      row.className = 'prov-item' + (p.id === _provProdSelId ? ' sel' : '');
+      var prTxt = (p.precio != null && p.precio !== '' && !isNaN(Number(p.precio)))
+        ? ((typeof money === 'function') ? money(p.precio) : String(p.precio))
+        : 'Sin precio';
+      var escFn = (typeof esc === 'function') ? esc : function (s) { return String(s || ''); };
+
+      row.innerHTML =
+        '<div class="prov-thumb">' + (p.foto ? '<img src="' + p.foto + '" alt="">' : '🛍️') + '</div>' +
+        '<div class="prov-info">' +
+          '<div class="prov-nom">' + escFn(p.nombre) + '</div>' +
+          '<div class="prov-sub">' + escFn(p.categoria || 'General') + ' · ' + escFn(prTxt) + '</div>' +
+        '</div>';
+
+      row.onclick = function () {
+        _provProdSelId = p.id;
+        actualizarMensajeProveedor(p.nombre);
+        window.renderListaProductosProveedor();
+      };
+      box.appendChild(row);
+    });
+  };
+
+  window.abrirModalProveedor = function () {
+    var lista = (typeof productos !== 'undefined' && Array.isArray(productos)) ? productos : [];
+    if (!lista.length) {
+      if (typeof mostrarToast === 'function') mostrarToast('⚠️ Agrega al menos un producto primero', 'warn');
+      return;
+    }
+    var telProv = obtenerTelefonoProveedorActual().trim();
+    var infoEl = document.getElementById('provTelefonoInfo');
+    if (infoEl) {
+      infoEl.innerHTML = telProv
+        ? 'Proveedor registrado: <b>' + ((typeof esc === 'function') ? esc(telProv) : telProv) + '</b>'
+        : '⚠️ Aún no has guardado un teléfono de proveedor en <b>Menú ☰ → Datos del negocio</b> (se abrirá WhatsApp para elegir contacto).';
+    }
+
+    var inpBusc = document.getElementById('provBuscarProd');
+    if (inpBusc) inpBusc.value = '';
+    _provProdSelId = lista[0].id;
+    actualizarMensajeProveedor(lista[0].nombre);
+    window.renderListaProductosProveedor();
+    document.getElementById('modalConsultarProveedor').classList.add('abierto');
+  };
+
+  window.cerrarModalProveedor = function () {
+    var m = document.getElementById('modalConsultarProveedor');
+    if (m) m.classList.remove('abierto');
+  };
+
+  window.copiarConsultaProveedor = function () {
+    var msg = ((document.getElementById('provMensajeTexto') || {}).value || '').trim();
+    if (!msg) return;
+    if (typeof copiarTexto === 'function') copiarTexto(msg);
+    if (typeof mostrarToast === 'function') mostrarToast('📋 Mensaje copiado', 'info');
+  };
+
+  window.enviarConsultaProveedorWA = function () {
+    var msg = ((document.getElementById('provMensajeTexto') || {}).value || '').trim();
+    if (!msg) return;
+    var telProv = obtenerTelefonoProveedorActual().trim();
+    var contacto = (typeof analizarContacto === 'function')
+      ? analizarContacto(telProv)
+      : { tipo: telProv.replace(/\D/g, '').length >= 7 ? 'tel' : 'none', telDigitos: telProv.replace(/\D/g, '') };
+
+    if (typeof copiarTexto === 'function') copiarTexto(msg);
+    if (contacto.tipo === 'tel') {
+      window.open('https://wa.me/' + contacto.telDigitos + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
+    } else {
+      window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank', 'noopener');
+      if (typeof mostrarToast === 'function') mostrarToast('📋 Mensaje listo para elegir el proveedor en WhatsApp', 'info');
+    }
+    window.cerrarModalProveedor();
+  };
+
+  /* ───────────────────────────────────────────────────────────
+     3. SUGERENCIA DE PRECIO (-10% / +10%) EN NUEVO Y EDITAR PRODUCTO
+     ─────────────────────────────────────────────────────────── */
+  function formatearMontoCorto(num) {
+    if (typeof money === 'function') return money(num);
+    return '$ ' + Number(num).toFixed(2);
+  }
+
+  function parsearNumeroSeguro(raw) {
+    if (typeof parsearPrecio === 'function') return parsearPrecio(raw);
+    return parseFloat(String(raw || '').replace(/[^\d.,]/g, '').replace(',', '.'));
+  }
+
+  function vincularSugerenciaPar(inpAnt, inpPrecio, boxId, esFilaGrid) {
+    if (!inpAnt || !inpPrecio || document.getElementById(boxId)) return null;
+
+    var box = document.createElement('div');
+    box.id = boxId;
+    box.className = 'amv-sug-precio' + (esFilaGrid ? ' full-row' : '');
+
+    var colAnt = inpAnt.closest('.col-2, .campo, div') || inpAnt.parentElement;
+    if (colAnt && colAnt.parentElement) {
+      colAnt.insertAdjacentElement('afterend', box);
+    } else {
+      inpAnt.insertAdjacentElement('afterend', box);
+    }
+
+    function refrescar() {
+      var val = parsearNumeroSeguro(inpAnt.value);
+      if (!val || isNaN(val) || val <= 0) {
+        box.classList.remove('visible');
+        box.innerHTML = '';
+        return;
+      }
+
+      var menos10 = Math.round(val * 0.90 * 100) / 100;
+      var mas10   = Math.round(val * 1.10 * 100) / 100;
+
+      box.innerHTML =
+        '<span>💡 (sugerencia de precio - 10% / precio + 10%):</span>' +
+        '<span style="display:inline-flex;align-items:center;gap:6px">' +
+          '<button type="button" class="amv-sug-pill" data-val="' + menos10 + '" title="Aplicar -10%">' + formatearMontoCorto(menos10) + '</button>' +
+          '<span>/</span>' +
+          '<button type="button" class="amv-sug-pill" data-val="' + mas10 + '" title="Aplicar +10%">' + formatearMontoCorto(mas10) + '</button>' +
+        '</span>';
+      box.classList.add('visible');
+
+      box.querySelectorAll('.amv-sug-pill').forEach(function (pill) {
+        pill.onclick = function () {
+          inpPrecio.value = pill.getAttribute('data-val');
+          inpPrecio.dispatchEvent(new Event('input', { bubbles: true }));
+          inpPrecio.dispatchEvent(new Event('change', { bubbles: true }));
+          if (typeof mostrarToast === 'function') mostrarToast('✅ Precio sugerido aplicado', 'info');
+        };
+      });
+    }
+
+    inpAnt.addEventListener('input', refrescar);
+    inpAnt.addEventListener('change', refrescar);
+    return refrescar;
+  }
+
+  function detectarInputsEdicion() {
+    var idsAnt = ['editPrecioAnt', 'edPrecioAnt', 'modPrecioAnt', 'editarPrecioAnt', 'prodEditPrecioAnt'];
+    var idsPr  = ['editPrecio', 'edPrecio', 'modPrecio', 'editarPrecio', 'prodEditPrecio'];
+    var ant = null, pr = null;
+
+    idsAnt.forEach(function (id) { if (!ant && document.getElementById(id)) ant = document.getElementById(id); });
+    idsPr.forEach(function (id) { if (!pr && document.getElementById(id)) pr = document.getElementById(id); });
+
+    if (!ant || !pr) {
+      var modales = document.querySelectorAll('.modal-overlay, .modal, [id*="modal"]');
+      modales.forEach(function (m) {
+        if (ant && pr) return;
+        var inputs = m.querySelectorAll('input');
+        inputs.forEach(function (el) {
+          var meta = ((el.id || '') + ' ' + (el.name || '') + ' ' + (el.placeholder || '')).toLowerCase();
+          if (!ant && (meta.indexOf('anterior') !== -1 || meta.indexOf('ant') !== -1 || meta.indexOf('oferta') !== -1 || meta.indexOf('antes') !== -1)) {
+            ant = el;
+          } else if (!pr && meta.indexOf('precio') !== -1) {
+            pr = el;
+          }
+        });
+      });
+    }
+    return { ant: ant, pr: pr };
+  }
+
+  function inyectarSugerenciasPrecio() {
+    var refrescarNuevo = vincularSugerenciaPar(
+      document.getElementById('prodPrecioAnt'),
+      document.getElementById('prodPrecio'),
+      'amvSugPrecioNuevo',
+      true
+    );
+
+    var ed = detectarInputsEdicion();
+    var refrescarEditar = vincularSugerenciaPar(
+      ed.ant,
+      ed.pr,
+      'amvSugPrecioEditar',
+      false
+    );
+
+    if (refrescarNuevo) refrescarNuevo();
+    if (refrescarEditar) refrescarEditar();
+
+    // Observar apertura/cambios de modales para refrescar la sugerencia al editar
+    if (!window._amvObsModalPrecio && typeof MutationObserver !== 'undefined') {
+      window._amvObsModalPrecio = new MutationObserver(function () {
+        var edNow = detectarInputsEdicion();
+        var refEd = vincularSugerenciaPar(edNow.ant, edNow.pr, 'amvSugPrecioEditar', false);
+        if (refEd) refEd();
+      });
+      window._amvObsModalPrecio.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class', 'style']
+      });
+    }
+  }
+
+  /* ───────────────────────────────────────────────────────────
+     INICIALIZACIÓN Y TECLA ESCAPE
+     ─────────────────────────────────────────────────────────── */
+  function initParcheV2() {
+    inyectarCampoProveedorDrawer();
+    sincronizarInputProveedorConEstado();
+    inyectarBotonesProveedor();
+    inyectarSugerenciasPrecio();
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') window.cerrarModalProveedor();
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initParcheV2);
+  } else {
+    initParcheV2();
+  }
+})();
+</script>
 </body>
 </html>
