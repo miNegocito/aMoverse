@@ -9475,5 +9475,710 @@ if ('serviceWorker' in navigator) {
   }
 })();
 </script>
+<!-- ═══════════════════════════════════════════════════════════
+     PARCHE: IG CARRUSEL (HASTA 8) + ANUNCIOS (TEXTOS Y COMBO 2-3) + CARRUSEL 3D FONDO/TRANSPARENTE
+     ═══════════════════════════════════════════════════════════ -->
+<script>
+(function parcheMejorasAMoverse() {
+  /* ─── 1. INSTAGRAM CARRUSEL HASTA 8 PRODUCTOS ─── */
+  window.feedRenderPreview = function () {
+    var box = document.getElementById('feedPreview');
+    if (!box) return;
+    if (_feedModo === 'unico') {
+      var id = (document.getElementById('feedProductoUnico') || {}).value;
+      var p = productos.find(function (x) { return x.id === id; });
+      box.innerHTML = p
+        ? '<div><b>' + esc(p.nombre) + '</b><div style="color:var(--exito);font-weight:800">' + (p.precio != null && p.precio !== '' && !isNaN(Number(p.precio)) ? esc(money(p.precio)) : 'Consultar') + '</div></div>'
+        : '';
+      return;
+    }
+
+    var elegidos = _feedCarruselIds
+      .map(function (pid) { return productos.find(function (x) { return x.id === pid; }); })
+      .filter(Boolean);
+
+    if (!elegidos.length) {
+      box.innerHTML = '<span style="font-size:12px;color:var(--text-3)">Selecciona de 2 a 8 productos para el carrusel</span>';
+      return;
+    }
+
+    box.innerHTML = '<div style="width:100%;text-align:left">' +
+      '<div style="font-size:12px;font-weight:800;margin-bottom:6px">Carrusel listo: ' + elegidos.length + ' / 8 diapositivas</div>' +
+      elegidos.map(function (item, idx) {
+        return '<div style="font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">' +
+          '<b>' + (idx + 1) + '.</b> ' + esc(item.nombre) +
+        '</div>';
+      }).join('') +
+      '</div>';
+  };
+
+  function cargarImagenSlide(src, cb) {
+    if (!src) return cb(null);
+    var im = new Image();
+    if (src.indexOf('data:') !== 0 && src.indexOf('blob:') !== 0) im.crossOrigin = 'anonymous';
+    im.onload = function () { cb(im); };
+    im.onerror = function () { cb(null); };
+    im.src = src;
+  }
+
+  function renderSlideIG(prod, slideIdx, totalSlides, neg, cb) {
+    var c = document.createElement('canvas');
+    c.width = 1080;
+    c.height = 1080;
+    var ctx = c.getContext('2d');
+    var marca = (neg && neg.marca) || {};
+    var c1 = marca.colorPrimario || '#1a4d80';
+    var c2 = marca.colorSecundario || '#2d7ac0';
+
+    var grad = ctx.createLinearGradient(0, 0, 1080, 1080);
+    grad.addColorStop(0, c1);
+    grad.addColorStop(1, c2);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1080, 1080);
+
+    cargarImagenSlide(prod && prod.foto, function (img) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(84, 110, 912, 700);
+
+      if (img) {
+        var iw = img.naturalWidth || img.width || 912;
+        var ih = img.naturalHeight || img.height || 700;
+        var sc = Math.min(912 / iw, 700 / ih);
+        var nw = iw * sc, nh = ih * sc;
+        ctx.drawImage(img, 84 + (912 - nw) / 2, 110 + (700 - nh) / 2, nw, nh);
+      } else {
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 120px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🛍️', 540, 460);
+      }
+
+      if (totalSlides > 1) {
+        ctx.fillStyle = 'rgba(15,23,42,0.78)';
+        ctx.fillRect(880, 36, 156, 46);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 24px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText((slideIdx + 1) + ' / ' + totalSlides, 958, 59);
+      }
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 40px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String((prod && prod.nombre) || neg.nombre || 'Catálogo').slice(0, 34), 540, 875);
+
+      if (prod && prod.precio != null && prod.precio !== '' && !isNaN(Number(prod.precio))) {
+        ctx.fillStyle = '#4ade80';
+        ctx.font = '900 38px sans-serif';
+        ctx.fillText(money(prod.precio), 540, 938);
+      }
+
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.font = '22px sans-serif';
+      ctx.fillText((neg && neg.nombre) || 'aMoverse', 540, 1020);
+
+      c.toBlob(function (blob) { cb(blob); }, 'image/jpeg', 0.9);
+    });
+  }
+
+  window.generarFeed = function () {
+    var neg = negocioActivo();
+    var base = sanitizarNombre(neg.nombre || 'IG');
+    var fecha = fechaArchivo();
+
+    if (_feedModo === 'unico') {
+      var id = document.getElementById('feedProductoUnico').value;
+      var p = productos.find(function (x) { return x.id === id; });
+      if (!p) return mostrarToast('⚠️ Elige un producto', 'warn');
+      renderSlideIG(p, 0, 1, neg, function (blob) {
+        if (!blob) return;
+        compartirArchivo(blob, base + '_IG_' + fecha + '.jpg', '📸 Imagen IG lista');
+      });
+      return;
+    }
+
+    var elegidos = _feedCarruselIds
+      .slice(0, 8)
+      .map(function (pid) { return productos.find(function (x) { return x.id === pid; }); })
+      .filter(Boolean);
+
+    if (elegidos.length < 2) {
+      return mostrarToast('⚠️ Selecciona al menos 2 productos (hasta 8) para el carrusel', 'warn');
+    }
+
+    var archivos = [];
+    var idx = 0;
+
+    function siguienteSlide() {
+      if (idx >= elegidos.length) {
+        if (!archivos.length) return;
+        try {
+          if (navigator.share && (!navigator.canShare || navigator.canShare({ files: archivos }))) {
+            navigator.share({ files: archivos, title: (neg.nombre || 'Catálogo') + ' — Carrusel IG' })
+              .then(function () { mostrarToast('📸 Carrusel de ' + archivos.length + ' imágenes listo', 'info'); })
+              .catch(function (err) {
+                if (err && err.name === 'AbortError') return;
+                archivos.forEach(function (f, i) { descargarBlob(f, f.name, '📥 Slide ' + (i + 1) + ' descargado'); });
+              });
+            return;
+          }
+        } catch (e) {}
+
+        archivos.forEach(function (f, i) {
+          setTimeout(function () { descargarBlob(f, f.name, '📥 Carrusel IG (' + (i + 1) + '/' + archivos.length + ')'); }, i * 250);
+        });
+        return;
+      }
+
+      renderSlideIG(elegidos[idx], idx, elegidos.length, neg, function (blob) {
+        if (blob) {
+          var fname = base + '_IG_slide' + (idx + 1) + '_de_' + elegidos.length + '_' + fecha + '.jpg';
+          archivos.push(new File([blob], fname, { type: 'image/jpeg' }));
+        }
+        idx++;
+        siguienteSlide();
+      });
+    }
+
+    siguienteSlide();
+  };
+
+  /* ─── 2. GENERADOR DE ANUNCIOS: TEXTOS DISTINTOS + COMBO 2 A 3 PRODUCTOS ─── */
+  var CONFIG_PLANTILLAS_ANU = {
+    rebaja: {
+      destacado: '🔥 ¡REBAJA ESPECIAL POR TIEMPO LIMITADO!',
+      cta: 'Aprovecha este precio antes de que suba',
+      badge: '#ef4444'
+    },
+    nuevo: {
+      destacado: '✨ ¡RECIÉN LLEGADO A NUESTRO CATÁLOGO!',
+      cta: 'Sé el primero en pedirlo hoy mismo',
+      badge: '#2563eb'
+    },
+    urgencia: {
+      destacado: '⏰ ¡QUEDAN POCAS UNIDADES DISPONIBLES!',
+      cta: 'Aparta el tuyo antes de que se agote',
+      badge: '#d97706'
+    },
+    combo: {
+      destacado: '🎁 ¡COMBO AHORRO SELECCIONADO PARA TI!',
+      cta: 'Llévate el combo completo con un solo mensaje',
+      badge: '#7c3aed'
+    },
+    envio: {
+      destacado: '🚚 ¡ENTREGA RÁPIDA Y ATENCIÓN DIRECTA!',
+      cta: 'Coordina tu entrega escribiéndonos ahora',
+      badge: '#059669'
+    },
+    testimonio: {
+      destacado: '⭐ ¡CALIDAD COMPROBADA POR CLIENTES!',
+      cta: 'Escríbenos y resuelve cualquier duda al instante',
+      badge: '#db2777'
+    }
+  };
+
+  function actualizarEtiquetaComboSelect() {
+    var selTpl = document.getElementById('anuPlantilla');
+    if (!selTpl) return;
+    var optCombo = selTpl.querySelector('option[value="combo"]');
+    if (optCombo) optCombo.textContent = '🎁 Combo (2 a 3 productos)';
+  }
+
+  window.anuCambiarPlantilla = function () {
+    actualizarEtiquetaComboSelect();
+    var tpl = (document.getElementById('anuPlantilla') || {}).value || 'rebaja';
+    var cfg = CONFIG_PLANTILLAS_ANU[tpl] || CONFIG_PLANTILLAS_ANU.rebaja;
+    var fields = document.getElementById('anuFields');
+    var cta = document.getElementById('anuCtaTexto');
+    var disp = productos.filter(function (p) { return !p.agotado; });
+
+    var opts = disp.map(function (p) {
+      return '<option value="' + esc(p.id) + '">' + esc(p.nombre) + '</option>';
+    }).join('');
+
+    var html = '<label>Producto 1</label><select id="anuProd1" onchange="anuRenderPreview()">' + opts + '</select>';
+
+    if (tpl === 'combo') {
+      var optsOpc = '<option value="">-- Sin 3er producto (Combo de 2) --</option>' + opts;
+      html += '<label>Producto 2 (Combo)</label><select id="anuProd2" onchange="anuRenderPreview()">' + opts + '</select>' +
+        '<label>Producto 3 (Opcional)</label><select id="anuProd3" onchange="anuRenderPreview()">' + optsOpc + '</select>';
+    }
+
+    html += '<label>Texto destacado</label><input type="text" id="anuDestacado" oninput="anuRenderPreview()">';
+    fields.innerHTML = html;
+
+    var destInp = document.getElementById('anuDestacado');
+    if (destInp) destInp.value = cfg.destacado;
+    if (cta) cta.value = cfg.cta;
+
+    if (tpl === 'combo' && disp.length >= 2) {
+      var p2 = document.getElementById('anuProd2');
+      if (p2) p2.selectedIndex = 1;
+    }
+
+    anuRenderPreview();
+  };
+
+  function obtenerProductosAnuncio() {
+    var tpl = (document.getElementById('anuPlantilla') || {}).value || 'rebaja';
+    var p1 = productos.find(function (x) { return x.id === (document.getElementById('anuProd1') || {}).value; });
+    if (tpl !== 'combo') return p1 ? [p1] : [];
+
+    var ids = [
+      (document.getElementById('anuProd1') || {}).value,
+      (document.getElementById('anuProd2') || {}).value,
+      (document.getElementById('anuProd3') || {}).value
+    ].filter(Boolean);
+
+    var unicos = [];
+    ids.forEach(function (id) {
+      if (unicos.indexOf(id) === -1) unicos.push(id);
+    });
+
+    return unicos.map(function (id) {
+      return productos.find(function (x) { return x.id === id; });
+    }).filter(Boolean);
+  }
+
+  window.anuRenderPreview = function () {
+    var box = document.getElementById('anuPreview');
+    if (!box) return;
+    var prods = obtenerProductosAnuncio();
+    var dest = ((document.getElementById('anuDestacado') || {}).value || '').trim();
+    var cta = ((document.getElementById('anuCtaTexto') || {}).value || '').trim();
+
+    var titulo = prods.length > 1
+      ? prods.map(function (x) { return x.nombre; }).join(' + ')
+      : ((prods[0] && prods[0].nombre) || 'Producto');
+
+    var suma = 0, hayPrecio = false;
+    prods.forEach(function (x) {
+      if (x.precio != null && x.precio !== '' && !isNaN(Number(x.precio))) {
+        suma += Number(x.precio);
+        hayPrecio = true;
+      }
+    });
+
+    box.innerHTML = '<div>' +
+      '<div style="font-weight:800;font-size:13px;color:var(--aviso)">' + esc(dest) + '</div>' +
+      '<div style="font-weight:800;margin-top:4px">' + esc(titulo) + '</div>' +
+      (hayPrecio ? '<div style="color:var(--exito);font-weight:900;margin-top:3px">' + esc(money(suma)) + '</div>' : '') +
+      '<small style="display:block;margin-top:4px;color:var(--primario-claro);font-weight:700">' + esc(cta) + '</small>' +
+      '</div>';
+  };
+
+  window.generarAnuncio = function () {
+    var neg = negocioActivo();
+    var tpl = (document.getElementById('anuPlantilla') || {}).value || 'rebaja';
+    var cfg = CONFIG_PLANTILLAS_ANU[tpl] || CONFIG_PLANTILLAS_ANU.rebaja;
+    var prods = obtenerProductosAnuncio();
+    var pPrincipal = prods[0] || null;
+    var dest = ((document.getElementById('anuDestacado') || {}).value || '').trim();
+    var cta = ((document.getElementById('anuCtaTexto') || {}).value || '').trim();
+    var tags = (document.getElementById('anuIncluirHashtags') && document.getElementById('anuIncluirHashtags').checked)
+      ? '\n#ventas #catalogo #' + sanitizarNombre(neg.nombre).replace(/\s+/g, '')
+      : '';
+
+    var nombresLine = prods.length > 1
+      ? prods.map(function (x, i) { return (i + 1) + '. *' + x.nombre + '*' + (x.precio != null && x.precio !== '' && !isNaN(Number(x.precio)) ? ' (' + money(x.precio) + ')' : ''); }).join('\n')
+      : ('*' + ((pPrincipal && pPrincipal.nombre) || 'Oferta') + '*');
+
+    var texto = '⚡ ' + nombresLine + '\n' + dest +
+      (pPrincipal && prods.length === 1 && pPrincipal.precio != null && pPrincipal.precio !== '' && !isNaN(Number(pPrincipal.precio))
+        ? '\n💰 *' + money(pPrincipal.precio) + '*'
+        : '') +
+      '\n👉 ' + cta + tags;
+    copiarTexto(texto);
+
+    var c = document.createElement('canvas');
+    c.width = 1080;
+    c.height = 1080;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 1080, 1080);
+
+    var tituloCanvas = prods.length > 1
+      ? prods.map(function (x) { return x.nombre; }).join(' + ').slice(0, 42)
+      : String((pPrincipal && pPrincipal.nombre) || '').slice(0, 34);
+
+    function finalizarCanvasAnuncio() {
+      ctx.fillStyle = cfg.badge || '#fbbf24';
+      ctx.font = 'bold 32px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(dest.slice(0, 44), 540, 755);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 40px sans-serif';
+      ctx.fillText(tituloCanvas, 540, 825);
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.fillText(cta.slice(0, 50), 540, 915);
+
+      c.toBlob(function (blob) {
+        if (blob) compartirArchivo(blob, 'aMoverse_Anuncio_' + fechaArchivo() + '.jpg', '⚡ Anuncio generado y texto copiado');
+      }, 'image/jpeg', 0.9);
+    }
+
+    if (prods.length > 1) {
+      var slots = [
+        [90, 120, 430, 540],
+        [560, 120, 430, 540],
+        [290, 390, 500, 310]
+      ];
+      var listos = 0;
+      var totalDraw = Math.min(3, prods.length);
+      for (var i = 0; i < totalDraw; i++) {
+        (function (idxSlot) {
+          cargarImagenSlide(prods[idxSlot].foto, function (img) {
+            var sl = slots[idxSlot];
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(sl[0], sl[1], sl[2], sl[3]);
+            if (img) {
+              var sc = Math.min(sl[2] / (img.width || sl[2]), sl[3] / (img.height || sl[3]));
+              var nw = (img.width || sl[2]) * sc, nh = (img.height || sl[3]) * sc;
+              ctx.drawImage(img, sl[0] + (sl[2] - nw) / 2, sl[1] + (sl[3] - nh) / 2, nw, nh);
+            }
+            if (++listos === totalDraw) finalizarCanvasAnuncio();
+          });
+        })(i);
+      }
+    } else if (pPrincipal && pPrincipal.foto) {
+      cargarImagenSlide(pPrincipal.foto, function (img) {
+        if (img) ctx.drawImage(img, 140, 120, 800, 560);
+        finalizarCanvasAnuncio();
+      });
+    } else {
+      finalizarCanvasAnuncio();
+    }
+  };
+
+  /* ─── 3. CARRUSEL 3D CON COLOR O FONDO TRANSPARENTE ─── */
+  function inyectarSelectorFondo3D() {
+    var modal3d = document.getElementById('modalCarrusel3D');
+    var prevBox = document.getElementById('c3dPreviewBox');
+    if (!modal3d || !prevBox || document.getElementById('c3dFondoModo')) return;
+
+    var wrap = document.createElement('div');
+    wrap.style.marginTop = '6px';
+    wrap.innerHTML =
+      '<div class="ctrl-grid-2">' +
+        '<div>' +
+          '<label>Fondo del Carrusel 3D</label>' +
+          '<select id="c3dFondoModo" onchange="c3dToggleColorFondo()">' +
+            '<option value="oscuro" selected>🌙 Oscuro (#0b1220)</option>' +
+            '<option value="claro">☀️ Claro (#f8fafc)</option>' +
+            '<option value="marca">🎨 Color de marca</option>' +
+            '<option value="transparente">✨ Transparente (GIF)</option>' +
+          '</select>' +
+        '</div>' +
+        '<div id="c3dColorCustomWrap">' +
+          '<label>Color de fondo</label>' +
+          '<input type="color" id="c3dColorCustom" value="#0b1220" style="height:38px">' +
+        '</div>' +
+      '</div>';
+
+    prevBox.parentNode.insertBefore(wrap, prevBox);
+    window.c3dToggleColorFondo = function () {
+      var m = (document.getElementById('c3dFondoModo') || {}).value;
+      var w = document.getElementById('c3dColorCustomWrap');
+      if (w) w.style.display = (m === 'transparente') ? 'none' : '';
+      if (m === 'claro') document.getElementById('c3dColorCustom').value = '#f8fafc';
+      else if (m === 'oscuro') document.getElementById('c3dColorCustom').value = '#0b1220';
+      else if (m === 'marca') {
+        var neg = (typeof negocioActivo === 'function') ? negocioActivo() : {};
+        document.getElementById('c3dColorCustom').value = (neg && neg.marca && neg.marca.colorPrimario) || '#1a4d80';
+      }
+    };
+  }
+
+  function encodeGifTransparente(frames, width, height, delayMs, esTransparente) {
+    var out = [];
+    function pushStr(s) { for (var i = 0; i < s.length; i++) out.push(s.charCodeAt(i) & 0xff); }
+    function pushByte(b) { out.push(b & 0xff); }
+    function pushShort(v) { out.push(v & 0xff, (v >> 8) & 0xff); }
+
+    // Índice 0 reservado para transparencia cuando esTransparente=true
+    var palette = new Uint8Array(256 * 3);
+    palette[0] = 0; palette[1] = 255; palette[2] = 0;
+    for (var i = 1; i < 216; i++) {
+      palette[i * 3] = Math.round((Math.floor(i / 36) % 6) * 51);
+      palette[i * 3 + 1] = Math.round((Math.floor(i / 6) % 6) * 51);
+      palette[i * 3 + 2] = Math.round((i % 6) * 51);
+    }
+    for (var j = 216; j < 256; j++) {
+      var g = Math.round(((j - 216) / 39) * 255);
+      palette[j * 3] = g; palette[j * 3 + 1] = g; palette[j * 3 + 2] = g;
+    }
+
+    function nearestIdx(r, g, b, a) {
+      if (esTransparente && a < 128) return 0;
+      var start = esTransparente ? 1 : 0;
+      var best = start, bestD = 1e9;
+      for (var k = start; k < 256; k++) {
+        var dr = r - palette[k * 3];
+        var dg = g - palette[k * 3 + 1];
+        var db = b - palette[k * 3 + 2];
+        var d = dr * dr + dg * dg + db * db;
+        if (d < bestD) { bestD = d; best = k; if (d === 0) break; }
+      }
+      return best;
+    }
+
+    function lzw(minCodeSize, pixels) {
+      var clearCode = 1 << minCodeSize;
+      var eoiCode = clearCode + 1;
+      var codeSize = minCodeSize + 1;
+      var nextCode = eoiCode + 1;
+      var dict = new Map();
+      function reset() {
+        dict.clear();
+        for (var idx = 0; idx < clearCode; idx++) dict.set(String(idx), idx);
+        codeSize = minCodeSize + 1; nextCode = eoiCode + 1;
+      }
+      var buf = 0, bits = 0, bytes = [];
+      function write(code) {
+        if (code == null) return;
+        buf |= (code << bits); bits += codeSize;
+        while (bits >= 8) { bytes.push(buf & 0xff); buf >>>= 8; bits -= 8; }
+      }
+      function flush() { if (bits > 0) { bytes.push(buf & 0xff); buf = 0; bits = 0; } }
+      reset(); write(clearCode);
+      if (!pixels.length) { write(eoiCode); flush(); return bytes; }
+      var cur = String(pixels[0]);
+      for (var p = 1; p < pixels.length; p++) {
+        var nxt = cur + ',' + pixels[p];
+        if (dict.has(nxt)) cur = nxt;
+        else {
+          write(dict.get(cur));
+          if (nextCode < 4096) { dict.set(nxt, nextCode++); if (nextCode > (1 << codeSize) && codeSize < 12) codeSize++; }
+          else { write(clearCode); reset(); }
+          cur = String(pixels[p]);
+        }
+      }
+      write(dict.get(cur)); write(eoiCode); flush();
+      return bytes;
+    }
+
+    pushStr('GIF89a');
+    pushShort(width); pushShort(height);
+    pushByte(0xf7); pushByte(0); pushByte(0);
+    for (var c = 0; c < palette.length; c++) pushByte(palette[c]);
+
+    pushByte(0x21); pushByte(0xff); pushByte(11);
+    pushStr('NETSCAPE2.0');
+    pushByte(3); pushByte(1); pushShort(0); pushByte(0);
+
+    var cs = Math.max(2, Math.round((delayMs || 105) / 10));
+    var total = width * height;
+    var dispFlags = esTransparente ? 0x09 : 0x04; // 0x08 = restore to background + 0x01 = transparent color flag
+
+    for (var f = 0; f < frames.length; f++) {
+      pushByte(0x21); pushByte(0xf9); pushByte(4);
+      pushByte(dispFlags);
+      pushShort(cs);
+      pushByte(0); // transparent color index = 0
+      pushByte(0);
+
+      pushByte(0x2c); pushShort(0); pushShort(0); pushShort(width); pushShort(height); pushByte(0);
+      var rgba = frames[f].data;
+      var idxArr = new Uint8Array(total);
+      for (var px = 0, di = 0; px < total; px++, di += 4) {
+        idxArr[px] = nearestIdx(rgba[di], rgba[di + 1], rgba[di + 2], rgba[di + 3]);
+      }
+      pushByte(8);
+      var lzwBytes = lzw(8, idxArr);
+      for (var pos = 0; pos < lzwBytes.length; pos += 255) {
+        var len = Math.min(255, lzwBytes.length - pos);
+        pushByte(len);
+        for (var b = 0; b < len; b++) pushByte(lzwBytes[pos + b]);
+      }
+      pushByte(0);
+    }
+    pushByte(0x3b);
+    return new Blob([new Uint8Array(out)], { type: 'image/gif' });
+  }
+
+  var _abrir3dOrig = window.abrirModalCarrusel3D;
+  window.abrirModalCarrusel3D = function () {
+    if (typeof _abrir3dOrig === 'function') _abrir3dOrig();
+    inyectarSelectorFondo3D();
+  };
+
+  window.generarCarrusel3DGif = function () {
+    inyectarSelectorFondo3D();
+    var chips = document.querySelectorAll('#c3dSelectorProductos .gif-chip');
+    var disp = productos.filter(function (p) { return !p.agotado; });
+    var pool = disp.length >= 3 ? disp : productos;
+    var elegidos = [];
+    chips.forEach(function (ch, idx) {
+      if (ch.classList.contains('sel') && pool[idx]) elegidos.push(pool[idx]);
+    });
+    if (elegidos.length < 3 || elegidos.length > 5) {
+      return mostrarToast('⚠️ Selecciona entre 3 y 5 productos', 'warn');
+    }
+
+    var btnG = document.getElementById('btnGenerarCarrusel3D');
+    var btnC = document.getElementById('btnCompartirCarrusel3D');
+    var box = document.getElementById('c3dPreviewBox');
+    btnG.disabled = true;
+    btnC.disabled = true;
+    box.innerHTML = '<span style="font-size:12px;color:#fff">⏳ Calculando giro 3D...</span>';
+
+    var vel = (document.getElementById('c3dVelocidad') || {}).value || 'medio';
+    var modoTexto = (document.getElementById('c3dModoTexto') || {}).value || 'producto';
+    var textoCustom = ((document.getElementById('c3dTextoCustom') || {}).value || '').trim();
+    var fondoModo = (document.getElementById('c3dFondoModo') || {}).value || 'oscuro';
+    var colorCustom = (document.getElementById('c3dColorCustom') || {}).value || '#0b1220';
+    var esTransparente = (fondoModo === 'transparente');
+
+    var neg = (typeof negocioActivo === 'function') ? negocioActivo() : {};
+    var cPrim = (neg && neg.marca && neg.marca.colorPrimario) || '#1a4d80';
+    var totalFrames = vel === 'rapido' ? 12 : (vel === 'lento' ? 24 : 18);
+    var delayMs = vel === 'rapido' ? 85 : (vel === 'lento' ? 130 : 105);
+    var size = 420;
+    var n = elegidos.length;
+
+    var imgs = new Array(n);
+    var cargadas = 0;
+    elegidos.forEach(function (p, i) {
+      cargarImagenSlide(p.foto, function (im) {
+        imgs[i] = im;
+        if (++cargadas === n) {
+          setTimeout(function () {
+            try {
+              var canvas = document.createElement('canvas');
+              canvas.width = size;
+              canvas.height = size;
+              var ctx = canvas.getContext('2d');
+              var frames = [];
+
+              for (var f = 0; f < totalFrames; f++) {
+                ctx.clearRect(0, 0, size, size);
+                if (!esTransparente) {
+                  ctx.fillStyle = colorCustom || '#0b1220';
+                  ctx.fillRect(0, 0, size, size);
+                }
+
+                ctx.fillStyle = cPrim;
+                ctx.fillRect(0, 0, size, 48);
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 18px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(((neg && neg.nombre) || 'Catálogo 3D').slice(0, 32), size / 2, 24);
+
+                var baseAngle = (f / totalFrames) * Math.PI * 2;
+                var itemsProf = [];
+                for (var i = 0; i < n; i++) {
+                  var ang = baseAngle + (i * Math.PI * 2) / n;
+                  var sinA = Math.sin(ang);
+                  var cosA = Math.cos(ang);
+                  var depth = (cosA + 1) / 2;
+                  itemsProf.push({
+                    prod: elegidos[i],
+                    img: imgs[i],
+                    x: size / 2 + sinA * (size * 0.28),
+                    y: size * 0.48 - (1 - depth) * 22,
+                    scale: 0.46 + depth * 0.56,
+                    depth: depth
+                  });
+                }
+
+                itemsProf.sort(function (a, b) { return a.depth - b.depth; });
+                var frente = itemsProf[itemsProf.length - 1];
+
+                for (var k = 0; k < itemsProf.length; k++) {
+                  var it = itemsProf[k];
+                  var cardW = Math.round(156 * it.scale);
+                  var cardH = Math.round(156 * it.scale);
+                  var left = Math.round(it.x - cardW / 2);
+                  var top = Math.round(it.y - cardH / 2);
+
+                  ctx.save();
+                  ctx.globalAlpha = 0.5 + it.depth * 0.5;
+                  ctx.fillStyle = '#ffffff';
+                  ctx.fillRect(left, top, cardW, cardH);
+
+                  if (it.img) {
+                    var scImg = Math.max((cardW - 8) / (it.img.width || cardW), (cardH - 8) / (it.img.height || cardH));
+                    var nw = (it.img.width || cardW) * scImg, nh = (it.img.height || cardH) * scImg;
+                    ctx.drawImage(it.img, left + 4 + ((cardW - 8) - nw) / 2, top + 4 + ((cardH - 8) - nh) / 2, nw, nh);
+                  } else {
+                    ctx.fillStyle = '#0f172a';
+                    ctx.font = 'bold ' + Math.round(cardW * 0.34) + 'px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('🛍️', it.x, it.y);
+                  }
+                  ctx.restore();
+                }
+
+                if (modoTexto !== 'ninguno') {
+                  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+                  ctx.fillRect(16, size - 74, size - 32, 60);
+                  ctx.textAlign = 'center';
+                  ctx.textBaseline = 'middle';
+                  if (modoTexto === 'custom') {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = 'bold 18px sans-serif';
+                    ctx.fillText((textoCustom || 'Destacados').slice(0, 34), size / 2, size - 44);
+                  } else {
+                    var pF = frente.prod;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = 'bold 17px sans-serif';
+                    ctx.fillText(String((pF && pF.nombre) || '').slice(0, 24), size / 2, size - 53);
+                    if (pF && pF.precio != null && pF.precio !== '' && !isNaN(Number(pF.precio))) {
+                      ctx.fillStyle = '#4ade80';
+                      ctx.font = 'bold 17px sans-serif';
+                      ctx.fillText(money(pF.precio), size / 2, size - 30);
+                    }
+                  }
+                }
+
+                frames.push(ctx.getImageData(0, 0, size, size));
+              }
+
+              window._c3dBlobOverride = encodeGifTransparente(frames, size, size, delayMs, esTransparente);
+              var url = URL.createObjectURL(window._c3dBlobOverride);
+              box.style.background = esTransparente
+                ? 'repeating-conic-gradient(#cbd5e1 0% 25%, #ffffff 0% 50%) 50% / 16px 16px'
+                : (colorCustom || '#0b1220');
+              box.innerHTML = '<img src="' + url + '" alt="Carrusel 3D GIF">';
+              btnC.disabled = false;
+              mostrarToast('🎡 GIF de carrusel 3D listo', 'info');
+            } catch (err) {
+              box.innerHTML = '<span style="color:#f87171;font-size:12px">Error al generar Carrusel 3D</span>';
+            } finally {
+              btnG.disabled = false;
+            }
+          }, 20);
+        }
+      });
+    });
+  };
+
+  window.compartirCarrusel3DGif = function () {
+    if (!window._c3dBlobOverride) return;
+    var neg = (typeof negocioActivo === 'function') ? negocioActivo() : {};
+    var base = sanitizarNombre((neg && neg.nombre) || 'Carrusel3D');
+    compartirArchivo(window._c3dBlobOverride, base + '_carrusel3D_' + fechaArchivo() + '.gif', '📤 GIF de carrusel 3D listo');
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () {
+      inyectarSelectorFondo3D();
+      actualizarEtiquetaComboSelect();
+    });
+  } else {
+    inyectarSelectorFondo3D();
+    actualizarEtiquetaComboSelect();
+  }
+})();
+</script>
+
 </body>
 </html>
